@@ -16,11 +16,15 @@
 **Nawat** (Arabic نواة, "core" or "kernel") runs Llama-family language models on the CPU with nothing but standard C++20: no PyTorch, no ggml, no BLAS, no third-party code at all. It reads Hugging Face checkpoints through a small NumPy converter, runs the full transformer forward pass with hand-written AVX2 kernels and int8/int4 quantization, and speaks Arabic out of the box with Qwen2.5. Every number it produces is checked against an independent NumPy reference.
 
 <p align="center">
+  <img src="docs/chat.jpg" width="94%" alt="Nawat answering in Arabic with the real Qwen2.5-0.5B-Instruct weights"/>
+</p>
+
+<p align="center">
   <img src="docs/tests.jpg" width="94%" alt="Nawat end-to-end tests against a NumPy reference"/>
 </p>
 
 <p align="center">
-  <img src="docs/bench.jpg" width="70%" alt="nawat bench on a model with Qwen2.5-0.5B shapes and random weights"/>
+  <img src="docs/bench.jpg" width="70%" alt="nawat bench on the real Qwen2.5-0.5B-Instruct weights"/>
 </p>
 
 ## What and why
@@ -218,7 +222,7 @@ A `.nawat` file is little-endian and has four parts: a 256-byte header, the tens
 
 ## Testing
 
-Correctness comes first, and it is checked against implementations that share no code with the engine. No real weights are downloaded: `tools/make_tiny.py` writes three tiny random models in exact Hugging Face layout (`config.json`, hand-written safetensors in f32, f16 and bf16, and a `tokenizer.json` with a real BPE vocabulary trained on English and Arabic text).
+Correctness comes first, and it is checked against implementations that share no code with the engine. The test suite downloads no real weights: `tools/make_tiny.py` writes three tiny random models in exact Hugging Face layout (`config.json`, hand-written safetensors in f32, f16 and bf16, and a `tokenizer.json` with a real BPE vocabulary trained on English and Arabic text).
 
 | Model | Covers |
 | --- | --- |
@@ -248,6 +252,23 @@ The quantized results usually match the int8-aware reference to about 1e-6. The 
 
 As an additional check at full size, a model with the exact shapes of Qwen2.5-0.5B (494M random parameters, 151,936-entry vocabulary) agreed with a float32 NumPy forward pass within 7.2e-5 over six positions, with the same top token everywhere.
 
+**On the real Qwen2.5-0.5B-Instruct weights**, for an Arabic prompt of 7 tokens:
+
+| Check | Result |
+| --- | --- |
+| Engine f32 vs NumPy forward pass on the original Hugging Face weights | max error 8.4e-5 (4.1e-6 relative), same top token at 7 of 7 positions |
+| Engine q8 vs NumPy emulation of its int8 arithmetic | 3.9e-2 relative, same top token at 7 of 7 positions |
+
+And over a 76-token Arabic and English passage, teacher forced, compared with the engine's own f32 output:
+
+| Type | Perplexity | Same top token as f32 | Mean KL from f32 |
+| --- | --- | --- | --- |
+| f32 | 12.11 | 100% | 0 |
+| q8 | 12.40 | 93.4% | 0.009 |
+| q4 | 15.95 | 80.3% | 0.362 |
+
+q8 is close to full quality. q4 is smaller and faster but loses noticeably more, so q8 stays the default.
+
 Run everything with:
 
 ```bash
@@ -257,19 +278,21 @@ ctest --test-dir build -C Release --output-on-failure
 
 ## Benchmarks
 
-**Honest status:** speeds on the real Qwen2.5-0.5B-Instruct weights have not been measured yet, so no such numbers are published here. Measure your own machine with:
+Measured on an Intel Core i5-12400F (6 cores, 12 threads, AVX2) under Windows 11 with the **real Qwen2.5-0.5B-Instruct weights**, prompt 128 tokens, 64 generated tokens, mean of 3 runs:
+
+| Model | Type | File size | Threads | Prefill tok/s | Decode tok/s | Peak RSS |
+| --- | --- | --- | --- | --- | --- | --- |
+| Qwen2.5-0.5B-Instruct | q8 | 504 MiB | 6 | 261 | 67.8 | 545 MiB |
+| Qwen2.5-0.5B-Instruct | q4 | 298 MiB | 6 | 186 | 88.9 | 339 MiB |
+| Qwen2.5-0.5B-Instruct | f32 | 1888 MiB | 6 | 186 | 20.9 | 1929 MiB |
+
+Measure your own machine with:
 
 ```bash
 ./build/nawat bench models/qwen2.5-0.5b-instruct-q8.nawat --threads 1,2,4,8
 ```
 
-| Model | Type | File size | CPU | Threads | Prefill tok/s | Decode tok/s |
-| --- | --- | --- | --- | --- | --- | --- |
-| Qwen2.5-0.5B-Instruct | q8 | | | | not measured yet | not measured yet |
-| Qwen2.5-0.5B-Instruct | q4 | | | | not measured yet | not measured yet |
-| Qwen2.5-0.5B-Instruct | f32 | | | | not measured yet | not measured yet |
-
-What has been measured, on an Intel Core i5-12400F (6 cores, 12 threads, AVX2) under Windows 11, prompt 128 tokens, 64 generated tokens, mean of 3 runs (full output in [`docs/demo-output.txt`](docs/demo-output.txt)):
+Earlier measurements on the same machine and settings (full output in [`docs/demo-output.txt`](docs/demo-output.txt)):
 
 *Synthetic model with the exact shapes of Qwen2.5-0.5B but random weights* (`python tools/make_tiny.py --qwen05-shape`). Speed depends on shapes, not on weight values, so this is a reasonable preview, but it is not a measurement of the real model.
 
@@ -291,7 +314,7 @@ What has been measured, on an Intel Core i5-12400F (6 cores, 12 threads, AVX2) u
 - **One sequence at a time.** No batching of independent requests and no server mode.
 - **Model coverage.** Llama-style and Qwen2 decoders with byte-level BPE tokenizers. Not supported yet: SentencePiece tokenizers (Llama 2, TinyLlama, Mistral v0.1), rope scaling (Llama 3.1 and 3.2), sliding-window attention, mixture of experts, and checkpoints whose tensors need other layouts.
 - **Tokenizer normalization.** Qwen2's tokenizer applies Unicode NFC normalization before encoding; Nawat does not. Text that is already NFC (almost all typed Arabic and English) is unaffected, but a decomposed sequence can tokenize differently.
-- **Simple quantization.** q8 and q4 are symmetric per-group schemes without outlier handling or importance weighting, so q4 costs more quality than modern k-quant formats.
+- **Simple quantization.** q8 and q4 are symmetric per-group schemes without outlier handling or importance weighting, so q4 costs more quality than modern k-quant formats (perplexity 15.95 vs 12.11 for f32 on Qwen2.5-0.5B, see Correctness).
 - **KV cache in f32.** Long contexts use more memory than necessary (Qwen2.5-0.5B needs 24 KiB per token).
 - **Converter memory.** `tools/convert.py` converts one tensor at a time in float32, and the download scripts expect a single `model.safetensors` file.
 
@@ -302,7 +325,7 @@ What has been measured, on an Intel Core i5-12400F (6 cores, 12 threads, AVX2) u
 - Better 4-bit formats (asymmetric, super-block scales)
 - NFC normalization and SentencePiece tokenizers
 - Rope scaling for Llama 3.1 and 3.2
-- Measured numbers for real Qwen2.5-0.5B-Instruct and SmolLM2 weights
+- Measured numbers for SmolLM2 weights
 - A small OpenAI-compatible HTTP server mode
 
 ## Author
