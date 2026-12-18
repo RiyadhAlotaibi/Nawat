@@ -15,7 +15,13 @@
 
 **Nawat** (Arabic نواة, "core" or "kernel") runs Llama-family language models on the CPU with nothing but standard C++20: no PyTorch, no ggml, no BLAS, no third-party code at all. It reads Hugging Face checkpoints through a small NumPy converter, runs the full transformer forward pass with hand-written AVX2 kernels and int8/int4 quantization, and speaks Arabic out of the box with Qwen2.5. Every number it produces is checked against an independent NumPy reference.
 
-<!-- DEMO_IMAGE -->
+<p align="center">
+  <img src="docs/tests.jpg" width="94%" alt="Nawat end-to-end tests against a NumPy reference"/>
+</p>
+
+<p align="center">
+  <img src="docs/bench.jpg" width="70%" alt="nawat bench on a model with Qwen2.5-0.5B shapes and random weights"/>
+</p>
 
 ## What and why
 
