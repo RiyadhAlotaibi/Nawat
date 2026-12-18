@@ -1,0 +1,174 @@
+Nawat demo output
+Real terminal output captured on Windows 11, Intel Core i5-12400F (6 cores, AVX2), clang 22, Release build.
+ANSI colours stripped. The tiny models have random weights, so their generated text is noise by design.
+The synthetic benchmarks at the end use random weights with the exact shapes of Qwen2.5-0.5B
+(python tools/make_tiny.py --qwen05-shape); they are not measurements of the real model.
+
+$ ./build/nawat_tests
+nawat unit tests (kernels: avx2, avx2 available)
+  [PASS] dot_f32_avx2_matches_scalar
+  [PASS] dot_q8_avx2_matches_scalar_and_exact
+  [PASS] dot_q4_avx2_matches_scalar_and_exact
+  [PASS] quantize_q8_error_bound
+  [PASS] sampler_seed_is_deterministic
+  [PASS] sampler_greedy_and_top_k_one
+  [PASS] sampler_respects_n_valid_and_penalty
+  [PASS] sampler_matches_distribution
+  [PASS] utf8_stream_joins_split_code_points
+  [PASS] unicode_classes
+  [PASS] thread_pool_covers_every_index_once
+11 tests, 372 checks, 0 failed
+
+$ python tests/run_tests.py --nawat build/nawat
+nawat end-to-end tests
+  engine    build\nawat.exe
+  work dir  build\test-work
+  hf tokenizers library: yes
+
+models
+  [PASS] make_tiny (tiny-llama, tiny-llama3, tiny-qwen)  0.26s
+
+converter
+  [PASS] convert tiny-llama-f32 (674 KiB)  0.21s
+  [PASS] convert tiny-llama-q8-g32 (197 KiB)  0.15s
+  [PASS] convert tiny-llama-q8-g64 (187 KiB)  0.05s
+  [PASS] convert tiny-llama-q4-g32 (114 KiB)  0.15s
+  [PASS] convert tiny-qwen-f32 (2002 KiB)  0.16s
+  [PASS] convert tiny-qwen-q8-g32 (576 KiB)  0.06s
+  [PASS] convert tiny-qwen-q8-g64 (545 KiB)  0.16s
+  [PASS] convert tiny-qwen-q4-g32 (328 KiB)  0.05s
+  [PASS] convert tiny-llama3-f32 (438 KiB)  0.05s
+  [PASS] convert tiny-llama3-q8-g32 (131 KiB)  0.10s
+  [PASS] convert tiny-llama3-q8-g64 (124 KiB)  0.19s
+  [PASS] convert tiny-llama3-q4-g32 (77 KiB)  0.19s
+  [PASS] roundtrip tiny-llama-f32.nawat (21 tensors, bit exact)  0.00s
+  [PASS] roundtrip tiny-llama-q8-g32.nawat (21 tensors, max quant error 0.00798)  0.01s
+  [PASS] roundtrip tiny-llama-q8-g64.nawat (21 tensors, max quant error 0.0082)  0.02s
+  [PASS] roundtrip tiny-llama-q4-g32.nawat (21 tensors, max quant error 0.148)  0.00s
+  [PASS] roundtrip tiny-qwen-f32.nawat (38 tensors, bit exact)  0.10s
+  [PASS] roundtrip tiny-qwen-q8-g32.nawat (38 tensors, max quant error 0.0086)  0.01s
+  [PASS] roundtrip tiny-qwen-q8-g64.nawat (38 tensors, max quant error 0.00908)  0.01s
+  [PASS] roundtrip tiny-qwen-q4-g32.nawat (38 tensors, max quant error 0.153)  0.01s
+  [PASS] roundtrip tiny-llama3-f32.nawat (20 tensors, bit exact)  0.00s
+  [PASS] roundtrip tiny-llama3-q8-g32.nawat (20 tensors, max quant error 0.00889)  0.00s
+  [PASS] roundtrip tiny-llama3-q8-g64.nawat (20 tensors, max quant error 0.00911)  0.00s
+  [PASS] roundtrip tiny-llama3-q4-g32.nawat (20 tensors, max quant error 0.154)  0.00s
+
+forward pass vs NumPy reference
+  [PASS] logits tiny-llama-f32.nawat (max abs err 1.22e-06, rel 3.1e-07)  0.02s
+  [PASS] logits tiny-llama-q8-g32.nawat (vs int8 reference: max abs 6.11e-07, rel 1.6e-07; vs f32 model: rel 2.6e-02)  0.02s
+  [PASS] logits tiny-llama-q8-g64.nawat (vs int8 reference: max abs 6.04e-07, rel 1.6e-07; vs f32 model: rel 2.7e-02)  0.02s
+  [PASS] logits tiny-llama-q4-g32.nawat (vs int8 reference: max abs 6.78e-07, rel 1.9e-07; vs f32 model: rel 3.4e-01)  0.02s
+  [PASS] kv cache: batched == incremental (tiny-llama) (rel diff 0.0e+00)  0.06s
+  [PASS] avx2 == scalar end to end (tiny-llama) (f32/q8/q4 rel diff 5.5e-07/1.2e-07/2.6e-07)  0.14s
+  [PASS] 1 thread == 4 threads (tiny-llama) (bit identical)  0.04s
+  [PASS] logits tiny-qwen-f32.nawat (max abs err 7.81e-06, rel 3.0e-07)  0.02s
+  [PASS] logits tiny-qwen-q8-g32.nawat (vs int8 reference: max abs 2.98e-06, rel 1.1e-07; vs f32 model: rel 2.1e-02)  0.03s
+  [PASS] logits tiny-qwen-q8-g64.nawat (vs int8 reference: max abs 3.80e-01, rel 1.5e-02; vs f32 model: rel 2.5e-02)  0.03s
+  [PASS] logits tiny-qwen-q4-g32.nawat (vs int8 reference: max abs 3.20e-01, rel 1.3e-02; vs f32 model: rel 3.0e-01)  0.03s
+  [PASS] kv cache: batched == incremental (tiny-qwen) (rel diff 0.0e+00)  0.10s
+  [PASS] avx2 == scalar end to end (tiny-qwen) (f32/q8/q4 rel diff 4.0e-07/1.5e-07/1.5e-07)  0.14s
+  [PASS] 1 thread == 4 threads (tiny-qwen) (bit identical)  0.11s
+  [PASS] logits tiny-llama3-f32.nawat (max abs err 4.01e-06, rel 1.9e-07)  0.02s
+  [PASS] logits tiny-llama3-q8-g32.nawat (vs int8 reference: max abs 3.16e-06, rel 1.5e-07; vs f32 model: rel 1.6e-02)  0.02s
+  [PASS] logits tiny-llama3-q8-g64.nawat (vs int8 reference: max abs 1.66e-01, rel 7.9e-03; vs f32 model: rel 2.6e-02)  0.02s
+  [PASS] logits tiny-llama3-q4-g32.nawat (vs int8 reference: max abs 3.15e-06, rel 1.6e-07; vs f32 model: rel 2.4e-01)  0.02s
+  [PASS] kv cache: batched == incremental (tiny-llama3) (rel diff 0.0e+00)  0.06s
+  [PASS] avx2 == scalar end to end (tiny-llama3) (f32/q8/q4 rel diff 2.7e-07/1.8e-07/1.9e-07)  0.14s
+  [PASS] 1 thread == 4 threads (tiny-llama3) (bit identical)  0.04s
+
+tokenizer vs reference
+  [PASS] encode/decode (tiny-llama, gpt2 rules) (18 texts, 456 tokens identical to reference and HF tokenizers, round trip ok)  0.41s
+  [PASS] encode without special parsing (tiny-llama) (18 texts, 494 tokens identical to reference, round trip ok)  0.34s
+  [PASS] encode/decode (tiny-qwen, qwen2 rules) (18 texts, 429 tokens identical to reference and HF tokenizers, round trip ok)  0.42s
+  [PASS] encode without special parsing (tiny-qwen) (18 texts, 467 tokens identical to reference, round trip ok)  0.46s
+  [PASS] encode/decode (tiny-llama3, llama3 rules) (18 texts, 463 tokens identical to reference and HF tokenizers, round trip ok)  0.42s
+  [PASS] encode without special parsing (tiny-llama3) (18 texts, 486 tokens identical to reference, round trip ok)  0.35s
+
+sampling and CLI
+  [PASS] seeded sampling is deterministic (93 bytes reproduced)  0.08s
+  [PASS] greedy decoding matches reference (24 greedy tokens identical)  0.06s
+  [PASS] cli commands (info, bench, run --chat, error paths)  0.11s
+
+worst logit error vs reference (absolute / relative to max |logit|):
+  f32  7.81e-06 / 3.1e-07
+  q8   3.80e-01 / 1.5e-02
+  q4   3.20e-01 / 1.3e-02
+55/55 passed in 5.7s
+
+$ ./build/nawat info build/test-work/tiny-qwen-q8-g32.nawat
+nawat info  build/test-work/tiny-qwen-q8-g32.nawat
+
+  name              tiny-qwen
+  architecture      qwen2
+  weights           q8 (group 32)
+  parameters        509.4K
+  file size         0.6 MiB
+  dim               128
+  hidden dim        256
+  layers            3
+  heads             8 query, 2 key/value (head dim 16)
+  vocab             704 logits, 659 tokens
+  max context       512
+  rope theta        1e+06
+  norm eps          1e-06
+  embeddings        tied (output head = embeddings)
+  qkv bias          yes
+  bos / eos         656 / 658
+  tokenizer         byte-level BPE, qwen2 pre-tokenizer, 400 merges
+  tensors           f32 x16 (0.0 MiB), q8 x22 (0.5 MiB)
+  cpu backend       avx2 (avx2 available)
+
+$ ./build/nawat run build/test-work/tiny-qwen-q8-g32.nawat -p "الرياض هي" -n 32 --seed 42
+nawat 0.1.0  model tiny-qwen (qwen2, q8, 509.4K params)
+             backend avx2, 6 threads, context 512
+
+الرياض هي هي هي
+-- prefill 5 tok, 5945.3 tok/s | decode 32 tok, 6152.2 tok/s | memory model 0.6 MiB, kv 0.4 MiB, peak rss 12.0 MiB | seed 42
+
+$ ./build/nawat run build/test-work/tiny-qwen-q8-g32.nawat --chat -p "ما هي عاصمة السعودية؟" -n 24 --temp 0
+nawat 0.1.0  model tiny-qwen (qwen2, q8, 509.4K params)
+             backend avx2, 6 threads, context 512
+
+دددددددددددددددددددددددد
+-- prefill 54 tok, 33259.4 tok/s | decode 24 tok, 7543.8 tok/s | memory model 0.6 MiB, kv 0.4 MiB, peak rss 12.0 MiB
+
+$ ./build/nawat bench build/test-work/tiny-qwen-q8-g32.nawat
+nawat bench  tiny-qwen (qwen2, q8, 509.4K params, 0.6 MiB)
+backend avx2, prompt 128 tokens, generate 64 tokens, 3 reps
+
+  threads  test           tokens          tok/s
+  6        prefill           128  28894.6 +- 716.3
+  6        decode             64   7710.7 +- 265.9
+
+-- memory model 0.6 MiB, peak rss 11.7 MiB
+
+$ ./build/nawat bench build/synthetic/qwen05-shape-q8.nawat
+nawat bench  random-qwen2.5-0.5b-shape (qwen2, q8, 494.0M params, 500.8 MiB)
+backend avx2, prompt 128 tokens, generate 64 tokens, 3 reps
+
+  threads  test           tokens          tok/s
+  6        prefill           128    264.2 +- 24.9
+  6        decode             64     68.5 +-  0.2
+
+-- memory model 500.8 MiB, peak rss 518.7 MiB
+
+$ ./build/nawat bench build/synthetic/qwen05-shape-q4.nawat
+nawat bench  random-qwen2.5-0.5b-shape (qwen2, q4, 494.0M params, 294.7 MiB)
+backend avx2, prompt 128 tokens, generate 64 tokens, 3 reps
+
+  threads  test           tokens          tok/s
+  6        prefill           128    184.9 +-  5.5
+  6        decode             64     96.3 +-  3.7
+
+-- memory model 294.7 MiB, peak rss 312.6 MiB
+
+$ ./build/nawat bench build/synthetic/qwen05-shape-f32.nawat
+nawat bench  random-qwen2.5-0.5b-shape (qwen2, f32, 494.0M params, 1884.6 MiB)
+backend avx2, prompt 128 tokens, generate 64 tokens, 3 reps
+
+  threads  test           tokens          tok/s
+  6        prefill           128    171.2 +- 25.0
+  6        decode             64     20.3 +-  0.4
+
+-- memory model 1884.6 MiB, peak rss 1902.5 MiB

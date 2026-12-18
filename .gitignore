@@ -1,0 +1,10 @@
+build/
+build-*/
+*.nawat
+models/
+__pycache__/
+*.pyc
+.venv/
+.claude/
+.vscode/
+.idea/
