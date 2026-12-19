@@ -13,44 +13,48 @@
 
 </div>
 
-**Nawat** (Arabic نواة, "core" or "kernel") runs Llama-family language models on the CPU with nothing but standard C++20: no PyTorch, no ggml, no BLAS, no third-party code at all. It reads Hugging Face checkpoints through a small NumPy converter, runs the full transformer forward pass with hand-written AVX2 kernels and int8/int4 quantization, and speaks Arabic out of the box with Qwen2.5. Every number it produces is checked against an independent NumPy reference.
+<div dir="rtl">
+
+يشغّل **Nawat** (من كلمة "نواة" العربية، أي core أو kernel) نماذج اللغة من عائلة Llama على الـ CPU، معتمدا على C++20 القياسية وحدها: لا PyTorch ولا ggml ولا BLAS، ولا أي شيفرة من طرف ثالث على الإطلاق. يقرأ checkpoints من Hugging Face عبر محوّل صغير مكتوب بـ NumPy، وينفّذ التمرير الأمامي (forward pass) الكامل لبنية transformer باستخدام kernels مكتوبة يدويا بتعليمات AVX2، مع تكميم (quantization) من نوع int8/int4، ويتحدث العربية مع Qwen2.5 دون أي إعداد إضافي. ويخضع كل رقم ينتجه للمقارنة مع مرجع مستقل مكتوب بـ NumPy.
 
 <p align="center">
-  <img src="docs/chat.jpg" width="94%" alt="Nawat answering in Arabic with the real Qwen2.5-0.5B-Instruct weights"/>
+  <img src="docs/chat.jpg" width="94%" alt="إجابة Nawat بالعربية باستخدام أوزان Qwen2.5-0.5B-Instruct الحقيقية"/>
 </p>
 
 <p align="center">
-  <img src="docs/tests.jpg" width="94%" alt="Nawat end-to-end tests against a NumPy reference"/>
+  <img src="docs/tests.jpg" width="94%" alt="اختبارات end-to-end لـ Nawat مقارنة بمرجع NumPy"/>
 </p>
 
 <p align="center">
-  <img src="docs/bench.jpg" width="70%" alt="nawat bench on the real Qwen2.5-0.5B-Instruct weights"/>
+  <img src="docs/bench.jpg" width="70%" alt="الأمر nawat bench على أوزان Qwen2.5-0.5B-Instruct الحقيقية"/>
 </p>
 
-## What and why
+## الفكرة والدافع
 
-Most people meet large language models through an API or a framework that hides the interesting part. Nawat is the opposite: about 2,900 lines of readable C++ (including the generated Unicode tables) in which every step of inference is visible, from the bytes of the model file to the sampled token.
+يتعرف معظم الناس على نماذج اللغة الكبيرة من خلال API أو إطار عمل يخفي الجزء الشيّق منها. أما Nawat فعلى العكس من ذلك: نحو 2,900 سطر من شيفرة <span dir="ltr">C++</span> سهلة القراءة (بما فيها جداول Unicode المولدة آليا)، تظهر فيها كل خطوة من خطوات الاستدلال (inference)، من بايتات ملف النموذج حتى الـ token الناتج عن الـ sampling.
 
-- **Understand every line.** Tokenizer, embedding lookup, RMSNorm, rotary embeddings, grouped-query attention with a KV cache, the SwiGLU MLP, quantized matrix multiplication and sampling are each a short function you can read in one sitting.
-- **Runs offline.** One self-contained binary and one model file. Nothing is downloaded at run time and nothing leaves the machine.
-- **Arabic-capable models.** The flagship target is Qwen2.5-0.5B-Instruct, a small model that handles Arabic well. The tokenizer reproduces Hugging Face's byte-level BPE exactly, including Unicode letter and digit classes, so Arabic text, Arabic-Indic digits and mixed Arabic and English round-trip byte for byte.
+- **افهم كل سطر.** كل جزء هنا دالة قصيرة تقرؤها في جلسة واحدة: الـ tokenizer، والبحث في جدول الـ embedding، وRMSNorm، والـ rotary embeddings، والـ grouped-query attention مع KV cache، وطبقة MLP من نوع SwiGLU، وضرب المصفوفات المكممة، والـ sampling.
+- **يعمل دون إنترنت.** ملف تنفيذي واحد مستقل بذاته، وملف نموذج واحد. لا ينزّل شيئا أثناء التشغيل، ولا يغادر الجهاز أي شيء.
+- **نماذج تجيد العربية.** النموذج المستهدف أساسا هو Qwen2.5-0.5B-Instruct، وهو نموذج صغير يتعامل مع العربية جيدا. ويطابق الـ tokenizer تنفيذ Hugging Face لـ byte-level BPE تماما، بما في ذلك فئات الحروف والأرقام في Unicode، لذا تعود النصوص العربية والأرقام الهندية (Arabic-Indic) والنصوص التي تخلط العربية بالإنجليزية إلى أصلها بايتا ببايت بعد ترميزها وفك ترميزها.
 
-## Features
+## الميزات
 
-- **Architectures:** Llama style (SmolLM2, Llama 3 without rope scaling) and Qwen2/Qwen2.5 (q/k/v biases, grouped-query attention, rope theta 1e6, tied embeddings).
-- **Weights:** f32, int8 group-wise (`q8`) and 4-bit group-wise (`q4`), with per-group float scales.
-- **Kernels:** AVX2 + FMA float and integer dot products, compiled in a separate unit and picked at run time through CPUID, with a portable scalar fallback in the same binary.
-- **Threads:** a small fork-join pool splits matrix rows and attention heads across cores; results are bit-identical for any thread count.
-- **Batched prefill:** the prompt is processed 32 tokens at a time, so each weight row is read once per batch instead of once per token.
-- **Memory-mapped model file:** weights are used in place from the mapping, no copies at load time.
-- **Tokenizer:** byte-level BPE compatible with `tokenizer.json` (GPT-2, SmolLM2, Qwen2 and Llama 3 pre-tokenization rules), special tokens such as `<|im_start|>`, streaming UTF-8 output.
-- **Sampling:** greedy, temperature, top-k, top-p, repetition penalty and a seeded PCG32 generator, so the same seed gives the same text on every platform.
-- **CLI:** `run`, `chat` (ChatML template), `bench`, `info`, in a green terminal theme with a stats line after every generation.
-- **Tests:** 66 automated tests (C++ unit tests plus an end-to-end Python suite), and a GitHub Actions workflow that builds and tests on Linux (GCC) and Windows (MSVC).
+- **المعماريات:** نمط Llama (SmolLM2، وLlama 3 دون rope scaling)، وQwen2/Qwen2.5 (قيم bias في q/k/v، وgrouped-query attention، وrope theta بقيمة 1e6، وtied embeddings).
+- **الأوزان:** f32، وint8 على مستوى المجموعة (`q8`)، و<span dir="ltr">4-bit</span> على مستوى المجموعة (`q4`)، مع معامل قياس (scale) من نوع float لكل مجموعة.
+- **الـ kernels:** ضرب نقطي (dot product) لأعداد float والأعداد الصحيحة بتعليمات AVX2 + FMA، مترجمة في وحدة ترجمة منفصلة ويختارها البرنامج وقت التشغيل عبر CPUID، مع مسار scalar احتياطي يعمل على أي معالج داخل الملف التنفيذي نفسه.
+- **الخيوط (threads):** مجمع خيوط صغير بنمط fork-join يوزّع صفوف المصفوفات ورؤوس الـ attention على الأنوية؛ والنتائج متطابقة بتا ببت مهما كان عدد الخيوط.
+- **الـ prefill على دفعات:** يعالج المحرك الـ prompt على دفعات من 32 token، فيقرأ كل صف من الأوزان مرة واحدة لكل دفعة بدلا من مرة لكل token.
+- **ملف نموذج مربوط بالذاكرة (memory-mapped):** يستخدم المحرك الأوزان في مكانها مباشرة من الذاكرة المربوطة، دون أي نسخ عند التحميل.
+- **الـ tokenizer:** خوارزمية byte-level BPE متوافقة مع `tokenizer.json` (بقواعد pre-tokenization الخاصة بـ GPT-2 وSmolLM2 وQwen2 وLlama 3)، مع special tokens مثل <span dir="ltr">`<|im_start|>`</span>، وإخراج UTF-8 يظهر أولا بأول (streaming).
+- **الـ sampling:** greedy وtemperature وtop-k وtop-p وrepetition penalty، ومولّد PCG32 يعمل ببذرة (seed)، فتعطي البذرة نفسها النص نفسه على كل المنصات.
+- **الـ CLI:** الأوامر `run` و`chat` (بقالب ChatML) و`bench` و`info`، بمظهر أخضر في الطرفية وسطر إحصاءات بعد كل عملية توليد.
+- **الاختبارات:** 66 اختبارا آليا (اختبارات وحدة بلغة <span dir="ltr">C++</span> ومجموعة اختبارات end-to-end بلغة Python)، وworkflow على GitHub Actions يبني المشروع ويختبره على Linux (GCC) وWindows (MSVC).
 
-## Quick start
+## البدء السريع
 
-**1. Build** (CMake 3.20+, any C++20 compiler: GCC, Clang or MSVC)
+**1. البناء** (يتطلب <span dir="ltr">CMake 3.20+</span> وأي مترجم يدعم C++20: GCC أو Clang أو MSVC)
+
+</div>
 
 ```bash
 git clone https://github.com/RiyadhAlotaibi/Nawat.git
@@ -59,9 +63,13 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --config Release
 ```
 
-The binary is `build/nawat` (or `build\Release\nawat.exe` with the Visual Studio generator).
+<div dir="rtl">
 
-**2. Get a model.** The scripts download Qwen2.5-0.5B-Instruct (about 1 GB) from Hugging Face and convert it. They need Python 3 with NumPy.
+الملف التنفيذي الناتج هو `build/nawat` (أو `build\Release\nawat.exe` عند استخدام مولّد Visual Studio).
+
+**2. تنزيل نموذج.** تنزّل السكربتات نموذج Qwen2.5-0.5B-Instruct (نحو 1 GB) من Hugging Face ثم تحوّله، وتحتاج إلى Python 3 مع NumPy.
+
+</div>
 
 ```bash
 pip install numpy
@@ -69,11 +77,15 @@ pip install numpy
 .\scripts\get-model.ps1                # Windows PowerShell
 ```
 
-If PowerShell blocks the script, run it as `powershell -ExecutionPolicy Bypass -File scripts\get-model.ps1`.
+<div dir="rtl">
 
-This writes `models/qwen2.5-0.5b-instruct-q8.nawat`. Pass a type to get another encoding, for example `./scripts/get-model.sh Qwen/Qwen2.5-0.5B-Instruct q4`.
+إذا منع PowerShell تشغيل السكربت، فشغّله بهذا الأمر: `powershell -ExecutionPolicy Bypass -File scripts\get-model.ps1`.
 
-**3. Run it**
+ينتج عن ذلك الملف `models/qwen2.5-0.5b-instruct-q8.nawat`. وللحصول على ترميز آخر للأوزان، مرّر النوع المطلوب، مثلا: <span dir="ltr">`./scripts/get-model.sh Qwen/Qwen2.5-0.5B-Instruct q4`</span>.
+
+**3. التشغيل**
+
+</div>
 
 ```bash
 ./build/nawat run models/qwen2.5-0.5b-instruct-q8.nawat --chat -p "اكتب فقرة قصيرة عن مدينة الرياض"
@@ -81,48 +93,60 @@ This writes `models/qwen2.5-0.5b-instruct-q8.nawat`. Pass a type to get another 
 ./build/nawat bench models/qwen2.5-0.5b-instruct-q8.nawat
 ```
 
-To convert any other supported checkpoint by hand:
+<div dir="rtl">
+
+للتحويل اليدوي لأي checkpoint آخر مدعوم:
+
+</div>
 
 ```bash
 python tools/convert.py path/to/hf-model-dir -o model.nawat --type q8
 ```
 
-## CLI usage
+<div dir="rtl">
+
+## استخدام الـ CLI
+
+</div>
 
 ```
 nawat <command> <model.nawat> [options]
 ```
 
-| Command | What it does |
+<div dir="rtl">
+
+| الأمر | الوظيفة |
 | --- | --- |
-| `run` | Generate text from `-p PROMPT` or `-f FILE`. Add `--chat` to wrap the prompt in the ChatML template of instruct models. |
-| `chat` | Interactive multi-turn chat with a persistent KV cache. `/reset` clears the conversation, `/exit` quits. |
-| `bench` | Prefill and decode speed in tokens per second, mean and standard deviation over several runs. |
-| `info` | Architecture, shapes, quantization, tokenizer and the CPU backend in use. |
-| `tokenize` | Token ids and the decoded text as JSON (used by the tests). |
-| `logits` | Raw logits for a list of token ids, with a chosen prefill chunking (used by the tests). |
+| `run` | يولّد نصا من <span dir="ltr">`-p PROMPT`</span> أو <span dir="ltr">`-f FILE`</span>. أضف <span dir="ltr">`--chat`</span> لتغليف الـ prompt بقالب ChatML الخاص بنماذج instruct. |
+| `chat` | محادثة تفاعلية متعددة الأدوار مع KV cache يبقى طوال المحادثة. الأمر <span dir="ltr">`/reset`</span> يمسح المحادثة، و<span dir="ltr">`/exit`</span> ينهي البرنامج. |
+| `bench` | يقيس سرعة الـ prefill والـ decode بعدد الـ tokens في الثانية، مع المتوسط والانحراف المعياري على عدة تشغيلات. |
+| `info` | يعرض المعمارية والأبعاد والتكميم والـ tokenizer، والـ backend المستخدم على الـ CPU. |
+| `tokenize` | يطبع معرّفات الـ tokens والنص بعد فك ترميزه بصيغة JSON (تستخدمه الاختبارات). |
+| `logits` | يطبع قيم الـ logits الخام لقائمة من معرّفات الـ tokens، مع تقسيم prefill تختاره (تستخدمه الاختبارات). |
 
-| Option | Default | Meaning |
+| الخيار | القيمة الافتراضية | المعنى |
 | --- | --- | --- |
-| `-p, --prompt TEXT` | | Prompt text (UTF-8, Arabic works on every platform) |
-| `-f, --file PATH` | | Read the prompt from a file |
-| `-n, --n-predict N` | 256 | Maximum tokens to generate |
-| `--chat` | off | Apply the chat template in `run` |
-| `--system TEXT` | "You are a helpful assistant." | System prompt for chat templates |
-| `--temp T` | 0.7 | Temperature, `0` means greedy decoding |
-| `--top-p P` | 0.9 | Nucleus sampling threshold, `1` disables |
-| `--top-k K` | 40 | Keep the K most likely tokens, `0` disables |
-| `--repeat-penalty R` | 1.1 | Penalty for recently used tokens, `1` disables |
-| `--repeat-last-n N` | 64 | How many recent tokens the penalty looks at |
-| `-s, --seed S` | time | Random seed, printed in the stats line |
-| `-t, --threads N` | physical cores | Worker threads (`bench` also accepts a list such as `1,2,4,8`) |
-| `-c, --ctx N` | 2048 (chat 4096) | Context length, capped by the model |
-| `--backend NAME` | auto | `auto`, `avx2` or `scalar` (also `NAWAT_BACKEND=scalar`) |
-| `-q, --quiet` | off | Print only the generated text |
-| `--no-color` | off | Plain output (also honoured: `NO_COLOR=1`) |
-| `--prompt-len N`, `--gen-len N`, `--reps N` | 128, 64, 3 | Benchmark sizes |
+| <span dir="ltr">`-p, --prompt TEXT`</span> | | نص الـ prompt (بترميز UTF-8، والعربية تعمل على كل المنصات) |
+| <span dir="ltr">`-f, --file PATH`</span> | | قراءة الـ prompt من ملف |
+| <span dir="ltr">`-n, --n-predict N`</span> | 256 | الحد الأقصى لعدد الـ tokens المولدة |
+| <span dir="ltr">`--chat`</span> | معطّل | تطبيق قالب المحادثة في `run` |
+| <span dir="ltr">`--system TEXT`</span> | "You are a helpful assistant." | الـ system prompt في قوالب المحادثة |
+| <span dir="ltr">`--temp T`</span> | 0.7 | قيمة temperature، والقيمة `0` تعني greedy decoding |
+| <span dir="ltr">`--top-p P`</span> | 0.9 | عتبة nucleus sampling، والقيمة `1` تعطّله |
+| <span dir="ltr">`--top-k K`</span> | 40 | الإبقاء على أعلى K من الـ tokens احتمالا، والقيمة `0` تعطّله |
+| <span dir="ltr">`--repeat-penalty R`</span> | 1.1 | عقوبة على الـ tokens المستخدمة مؤخرا، والقيمة `1` تعطّلها |
+| <span dir="ltr">`--repeat-last-n N`</span> | 64 | عدد الـ tokens الأخيرة التي تأخذها العقوبة في الحسبان |
+| <span dir="ltr">`-s, --seed S`</span> | الوقت الحالي | البذرة العشوائية، وتظهر في سطر الإحصاءات |
+| <span dir="ltr">`-t, --threads N`</span> | عدد الأنوية الفعلية | عدد خيوط العمل (ويقبل `bench` أيضا قائمة مثل `1,2,4,8`) |
+| <span dir="ltr">`-c, --ctx N`</span> | 2048 (و4096 في chat) | طول السياق، ولا يتجاوز ما يدعمه النموذج |
+| <span dir="ltr">`--backend NAME`</span> | auto | `auto` أو `avx2` أو `scalar` (ويمكن ضبطه أيضا بـ `NAWAT_BACKEND=scalar`) |
+| <span dir="ltr">`-q, --quiet`</span> | معطّل | طباعة النص المولد فقط |
+| <span dir="ltr">`--no-color`</span> | معطّل | إخراج بلا ألوان (ويدعم أيضا `NO_COLOR=1`) |
+| <span dir="ltr">`--prompt-len N`</span>، <span dir="ltr">`--gen-len N`</span>، <span dir="ltr">`--reps N`</span> | 128، 64، 3 | أحجام قياس الأداء |
 
-## How it works
+## آلية العمل
+
+</div>
 
 ```
   text ──> tokenizer (byte-level BPE) ──> token ids
@@ -145,195 +169,215 @@ nawat <command> <model.nawat> [options]
         sampler: repetition penalty, temperature, top-k, top-p, seeded PCG32 ──> next token
 ```
 
-| File | Role |
+<div dir="rtl">
+
+| الملف | الدور |
 | --- | --- |
-| `src/model.cpp` | Maps the `.nawat` file, validates the header and tensor table, points every weight into the mapping |
-| `src/engine.cpp` | The forward pass, KV cache, RoPE tables, batched matmul driver |
-| `src/kernels.cpp`, `src/kernels_avx2.cpp` | Scalar and AVX2 dot products (f32, q8, q4), activation quantization, CPUID dispatch |
-| `src/threadpool.cpp` | Fork-join pool used for matmul rows and attention heads |
-| `src/tokenizer.cpp` | Pre-tokenizer, BPE merge loop, special tokens, UTF-8 streaming |
-| `src/sampler.cpp` | Penalty, temperature, top-k, top-p, PCG32 |
-| `src/platform.cpp` | mmap and Windows file mapping, UTF-8 command line and console, timers, memory stats |
-| `src/main.cpp` | The command line |
-| `tools/convert.py` | Hugging Face directory to `.nawat` (safetensors parsed by hand with NumPy) |
-| `tools/reference.py`, `tools/ref_tokenizer.py` | Independent NumPy forward pass and Python tokenizer used by the tests |
+| `src/model.cpp` | يربط ملف <span dir="ltr">`.nawat`</span> بالذاكرة، ويتحقق من الترويسة (header) وجدول الـ tensors، ويوجّه مؤشر كل وزن إلى موضعه في الذاكرة المربوطة |
+| `src/engine.cpp` | التمرير الأمامي، والـ KV cache، وجداول RoPE، وإدارة ضرب المصفوفات (matmul) على دفعات |
+| `src/kernels.cpp`، `src/kernels_avx2.cpp` | الضرب النقطي بنسختي scalar وAVX2 (f32، q8، q4)، وتكميم الـ activations، واختيار النسخة المناسبة عبر CPUID |
+| `src/threadpool.cpp` | مجمع خيوط بنمط fork-join لتوزيع صفوف ضرب المصفوفات ورؤوس الـ attention |
+| `src/tokenizer.cpp` | الـ pre-tokenizer، وحلقة الدمج في BPE، والـ special tokens، وإخراج UTF-8 أولا بأول |
+| `src/sampler.cpp` | عقوبة التكرار، وtemperature، وtop-k، وtop-p، وPCG32 |
+| `src/platform.cpp` | mmap وfile mapping في Windows، وسطر الأوامر والطرفية بترميز UTF-8، والمؤقتات، وإحصاءات الذاكرة |
+| `src/main.cpp` | واجهة سطر الأوامر |
+| `tools/convert.py` | يحوّل مجلد Hugging Face إلى <span dir="ltr">`.nawat`</span> (ويحلل ملفات safetensors يدويا بـ NumPy) |
+| `tools/reference.py`، `tools/ref_tokenizer.py` | تمرير أمامي مستقل بـ NumPy وtokenizer بلغة Python، تستخدمهما الاختبارات |
 
-### The forward pass, one token at a time
+### التمرير الأمامي، token تلو الآخر
 
-For a token at position `p` with hidden state `x` (dimension `d`, 896 for Qwen2.5-0.5B):
+لكل token في الموضع `p` حالة مخفية (hidden state) هي `x`، عدد أبعادها `d` (أي 896 في Qwen2.5-0.5B):
 
-1. **Embedding.** `x` is row `token` of the embedding matrix, dequantized to float.
-2. **Attention block.** `h = x / rms(x) * g`, with `rms(x) = sqrt(mean(x^2) + eps)`. Then `q = h Wq + bq`, `k = h Wk + bk`, `v = h Wv + bv`. Qwen2.5-0.5B has 14 query heads but only 2 key/value heads of size 64, so the cache is 7 times smaller than full multi-head attention; each group of 7 query heads reads the same cached key and value.
-3. **RoPE.** Each head vector is split into halves `(a, b)` and rotated by angle `p * theta^(-2i/64)`: `a' = a cos - b sin`, `b' = b cos + a sin` (the Hugging Face "rotate half" convention, theta = 1,000,000 for Qwen2).
-4. **KV cache.** `k` and `v` are written to slot `p`, so earlier tokens are never recomputed.
-5. **Attention.** For each head, `softmax(q . k_s / sqrt(64))` over `s = 0..p`, then the weighted sum of `v_s`, projected by `Wo` and added back to `x`.
-6. **MLP.** `h = rms_norm(x)`, then `x += (SiLU(h W1) * (h W3)) W2` with `SiLU(z) = z / (1 + e^-z)` and an inner size of 4864.
-7. **Logits.** After the last layer, a final RMSNorm and a product with the output head give one score per vocabulary entry (151,936 for Qwen2.5). With tied embeddings the head is the embedding matrix itself.
+1. **الـ embedding.** يكون `x` هو الصف رقم `token` من مصفوفة الـ embedding، بعد فك تكميمه إلى float.
+2. **كتلة الـ attention.** يحسب المحرك `h = x / rms(x) * g`، حيث `rms(x) = sqrt(mean(x^2) + eps)`. ثم `q = h Wq + bq`، و`k = h Wk + bk`، و`v = h Wv + bv`. في Qwen2.5-0.5B يوجد 14 رأسا للـ query مقابل رأسين فقط للـ key/value، حجم كل منهما 64، لذا يكون الـ cache أصغر بـ 7 مرات منه في multi-head attention الكاملة؛ وكل مجموعة من 7 رؤوس query تقرأ الـ key والـ value المخزنين نفسيهما.
+3. **الـ RoPE.** يقسم المحرك متجه كل رأس إلى نصفين `(a, b)` ويديرهما بزاوية `p * theta^(-2i/64)`: `a' = a cos - b sin`، و`b' = b cos + a sin` (وفق اصطلاح "rotate half" في Hugging Face، مع theta = 1,000,000 في Qwen2).
+4. **الـ KV cache.** يكتب المحرك `k` و`v` في الخانة `p`، فلا يعيد حساب الـ tokens السابقة أبدا.
+5. **الـ attention.** لكل رأس، يحسب المحرك `softmax(q . k_s / sqrt(64))` على `s = 0..p`، ثم المجموع الموزون لقيم `v_s`، ثم يضربه في مصفوفة الإسقاط `Wo` ويضيف الناتج إلى `x`.
+6. **الـ MLP.** يحسب `h = rms_norm(x)`، ثم `x += (SiLU(h W1) * (h W3)) W2`، حيث `SiLU(z) = z / (1 + e^-z)`، والحجم الداخلي 4864.
+7. **الـ logits.** بعد آخر طبقة، يطبق المحرك RMSNorm نهائيا ثم يضرب الناتج في رأس الإخراج (output head)، فيحصل على قيمة واحدة لكل مدخل في المفردات (151,936 في Qwen2.5). ومع tied embeddings يكون رأس الإخراج هو مصفوفة الـ embedding نفسها.
 
-During prefill the same steps run for up to 32 tokens at once: every matrix row is loaded once and multiplied with all 32 activations while it sits in cache, and the causal mask comes from each token only looking at cache slots up to its own position.
+أثناء الـ prefill تجري الخطوات نفسها على ما يصل إلى 32 token دفعة واحدة: يحمّل المحرك كل صف من المصفوفة مرة واحدة ويضربه في الـ activations الخاصة بالـ 32 token كلها ما دام في الـ cache، أما الـ causal mask فيتحقق لأن كل token لا ينظر إلا إلى خانات الـ cache حتى موضعه هو.
 
-### Quantization
+### التكميم
 
-Weights are split into groups of `G` consecutive values along each row (64 by default for q8, 32 for q4). Each group stores one float scale:
+يقسم Nawat كل صف من الأوزان إلى مجموعات من `G` قيمة متتالية (64 افتراضيا في q8، و32 في q4)، وتخزن كل مجموعة معامل قياس واحدا من نوع float:
+
+</div>
 
 ```
 q8:  s = max|w_i| / 127      q_i = round(w_i / s)  in [-127, 127]     w_i ~ s * q_i
 q4:  s = max|w_i| / 7        q_i = round(w_i / s)  in [-7, 7]         stored as q_i + 8 in 4 bits
 ```
 
-At run time the activation vector `x` is quantized the same way to int8, so a dot product becomes integer arithmetic plus one float multiply per group:
+<div dir="rtl">
+
+وأثناء التشغيل يكمم المحرك متجه الـ activations `x` إلى int8 بالطريقة نفسها، فيتحول الضرب النقطي إلى حساب بأعداد صحيحة، مع عملية ضرب float واحدة لكل مجموعة:
+
+</div>
 
 ```
 w . x  ~  sum over groups g of  (s_g^w * s_g^x) * sum_{i in g} q_i^w * q_i^x
 ```
 
-The inner sum is exact 32-bit integer math. On AVX2 it is 32 int8 products per instruction (`_mm256_maddubs_epi16`, with the sign of `w` moved onto `x` because that instruction needs one unsigned operand). Storage cost is 8.5 bits per weight for q8 (G = 64) and 5 bits for q4 (G = 32), compared with 32 for f32, and because decoding is limited by memory bandwidth the smaller files are also faster.
+<div dir="rtl">
 
-## File format
+المجموع الداخلي حساب دقيق تماما بأعداد صحيحة <span dir="ltr">32-bit</span>. وعلى AVX2 تنفّذ التعليمة الواحدة 32 عملية ضرب int8 (<span dir="ltr">`_mm256_maddubs_epi16`</span>، مع نقل إشارة `w` إلى `x` لأن هذه التعليمة تتطلب أن يكون أحد مدخليها بلا إشارة). وكلفة التخزين 8.5 بت لكل وزن في q8 (G = 64)، و5 بت في q4 (G = 32)، مقابل 32 بت في f32، ولأن سرعة الـ decode محكومة بعرض نطاق الذاكرة (memory bandwidth)، فالملفات الأصغر أسرع أيضا.
 
-A `.nawat` file is little-endian and has four parts: a 256-byte header, the tensor data (each tensor 64-byte aligned), a tensor table and the tokenizer.
+## صيغة الملف (File format)
 
-**Header**
+ملف <span dir="ltr">`.nawat`</span> مكتوب بترتيب little-endian، ويتكون من أربعة أجزاء: ترويسة بحجم 256 بايت، وبيانات الـ tensors (كل tensor بمحاذاة 64 بايت)، وجدول الـ tensors، والـ tokenizer.
 
-| Offset | Type | Field |
+**الترويسة**
+
+| الإزاحة | النوع | الحقل |
 | --- | --- | --- |
-| 0 | char[4] | magic `NAWT` |
-| 4 | u32 | format version (1) |
-| 8 | u32 | architecture: 1 = llama, 2 = qwen2 |
-| 12 | u32 | main weight type: 0 = f32, 1 = q8, 2 = q4 |
-| 16 | u32 | quantization group size (0 for f32) |
-| 20 | u32 x 8 | dim, hidden_dim, n_layers, n_heads, n_kv_heads, head_dim, vocab_size, max_seq_len |
+| 0 | char[4] | الـ magic `NAWT` |
+| 4 | u32 | إصدار الصيغة (1) |
+| 8 | u32 | المعمارية: 1 = llama، 2 = qwen2 |
+| 12 | u32 | نوع الأوزان الرئيسي: 0 = f32، 1 = q8، 2 = q4 |
+| 16 | u32 | حجم مجموعة التكميم (0 في f32) |
+| 20 | u32 x 8 | dim، hidden_dim، n_layers، n_heads، n_kv_heads، head_dim، vocab_size، max_seq_len |
 | 52 | f32 | rope_theta |
 | 56 | f32 | rms_norm_eps |
-| 60 | u32 | flags: bit 0 tied embeddings, bit 1 q/k/v bias |
-| 64 | i32 x 2 | bos_id, eos_id (-1 if none) |
-| 72 | u32 | number of tensors |
-| 76 | u32 | reserved |
-| 80 | u64 | offset of the tensor table |
-| 88 | u64 | offset of the tokenizer section |
-| 96 | u64 | size of the tokenizer section |
-| 104 | char[64] | model name, UTF-8, zero padded |
+| 60 | u32 | الـ flags: البت 0 للـ tied embeddings، والبت 1 لقيم bias في q/k/v |
+| 64 | i32 x 2 | bos_id، eos_id (-1 إن لم يوجد) |
+| 72 | u32 | عدد الـ tensors |
+| 76 | u32 | محجوز |
+| 80 | u64 | إزاحة جدول الـ tensors |
+| 88 | u64 | إزاحة قسم الـ tokenizer |
+| 96 | u64 | حجم قسم الـ tokenizer |
+| 104 | char[64] | اسم النموذج بترميز UTF-8، مع حشو بالأصفار |
 
-**Tensor table entry:** `u32 name_len, name, u32 dtype, u32 ndim, u32 dims[ndim], u64 offset, u64 size`. Names are `tok_embeddings`, `layers.N.{attn_norm, wq, bq, wk, bk, wv, bv, wo, ffn_norm, w1, w2, w3}`, `norm` and `output` (only when the head is not tied). Matrices are `[out_features, in_features]`, row-major.
+**مدخل جدول الـ tensors:** `u32 name_len, name, u32 dtype, u32 ndim, u32 dims[ndim], u64 offset, u64 size`. والأسماء هي `tok_embeddings` و`layers.N.{attn_norm, wq, bq, wk, bk, wv, bv, wo, ffn_norm, w1, w2, w3}` و`norm` و`output` (فقط عندما لا يكون رأس الإخراج مربوطا بالـ embeddings). والمصفوفات بالشكل `[out_features, in_features]`، بترتيب row-major.
 
-**Tensor data:** f32 tensors are raw floats. A quantized `[rows, cols]` tensor stores its quants (`rows * cols` int8 values for q8, `rows * cols / 2` bytes for q4), zero padding up to a multiple of 64 bytes, then `rows * cols / G` f32 scales in row-major group order. q4 packs every block of 32 values into 16 bytes: byte `j` holds value `j` in the low nibble and value `j + 16` in the high nibble, both as `q + 8`.
+**بيانات الـ tensors:** الـ tensors من نوع f32 أعداد float خام. أما الـ tensor المكمم بالشكل `[rows, cols]` فيخزن قيمه المكممة (`rows * cols` قيمة int8 في q8، و`rows * cols / 2` بايت في q4)، ثم حشوا بالأصفار حتى يبلغ الحجم مضاعفا لـ 64 بايت، ثم `rows * cols / G` معامل قياس من نوع f32 مرتبة حسب المجموعات بترتيب row-major. ويحزم q4 كل كتلة من 32 قيمة في 16 بايت: يحمل البايت `j` القيمة `j` في الـ nibble الأدنى، والقيمة `j + 16` في الـ nibble الأعلى، وكلتاهما بصيغة `q + 8`.
 
-**Tokenizer section:** `NTOK`, then `u32 version, n_tokens, n_merges, pretokenizer (0 = gpt2, 1 = qwen2, 2 = llama3), flags, i32 bos, u32 reserved`, a 256-entry table mapping each byte to its base token, every token as `u8 kind (0 absent, 1 normal, 2 added, 3 special), u16 length, raw bytes`, and finally the merges as `u32 left, u32 right, u32 merged` in rank order. Tokens are stored as raw bytes rather than GPT-2's printable remapping, so decoding is plain concatenation.
+**قسم الـ tokenizer:** يبدأ بـ `NTOK`، ثم `u32 version, n_tokens, n_merges, pretokenizer (0 = gpt2, 1 = qwen2, 2 = llama3), flags, i32 bos, u32 reserved`، ثم جدول من 256 مدخلا يربط كل بايت بالـ token الأساسي المقابل له، ثم كل token بصيغة `u8 kind (0 absent, 1 normal, 2 added, 3 special), u16 length, raw bytes`، وأخيرا قواعد الدمج (merges) بصيغة `u32 left, u32 right, u32 merged` مرتبة حسب الأولوية (rank). وتحفظ الـ tokens على هيئة بايتات خام، لا بإعادة الربط إلى محارف قابلة للطباعة كما يفعل GPT-2، لذا يقتصر فك الترميز على وصل البايتات ببعضها.
 
-## Testing
+## الاختبارات
 
-Correctness comes first, and it is checked against implementations that share no code with the engine. The test suite downloads no real weights: `tools/make_tiny.py` writes three tiny random models in exact Hugging Face layout (`config.json`, hand-written safetensors in f32, f16 and bf16, and a `tokenizer.json` with a real BPE vocabulary trained on English and Arabic text).
+الأولوية لصحة النتائج، ويجري التحقق منها بالمقارنة مع تطبيقات لا تشترك مع المحرك في أي شيفرة. ولا تنزّل الاختبارات أي أوزان حقيقية: يكتب `tools/make_tiny.py` ثلاثة نماذج عشوائية صغيرة جدا بالبنية نفسها التي يستخدمها Hugging Face تماما (`config.json`، وملفات safetensors مكتوبة يدويا بدقة f32 وf16 وbf16، و`tokenizer.json` بمفردات BPE حقيقية مدربة على نصوص إنجليزية وعربية).
 
-| Model | Covers |
+| النموذج | ما يغطيه |
 | --- | --- |
-| `tiny-llama` | Llama, untied output head, SmolLM2 tokenizer rules (GPT-2 regex, digits split) |
-| `tiny-qwen` | Qwen2, q/k/v biases, tied embeddings, rope theta 1e6, padded vocabulary, ChatML tokens, bf16 source |
-| `tiny-llama3` | Llama 3 regex, `ignore_merges`, BOS post-processor, single key/value head, f16 source |
+| `tiny-llama` | Llama، ورأس إخراج غير مربوط بالـ embeddings، وقواعد الـ tokenizer في SmolLM2 (الـ regex الخاص بـ GPT-2، وتقسيم الأرقام) |
+| `tiny-qwen` | Qwen2، وقيم bias في q/k/v، وtied embeddings، وrope theta بقيمة 1e6، ومفردات مع حشو (padding)، وtokens قالب ChatML، وأوزان مصدر بدقة bf16 |
+| `tiny-llama3` | الـ regex الخاص بـ Llama 3، و`ignore_merges`، وpost-processor يضيف BOS، ورأس key/value واحد، وأوزان مصدر بدقة f16 |
 
-`tools/reference.py` is a plain NumPy forward pass in float64 that processes the whole sequence at once with a causal mask (no KV cache), and `tools/ref_tokenizer.py` tokenizes with the `regex` module and the exact pattern from `tokenizer.json`. The suite then checks:
+الملف `tools/reference.py` تمرير أمامي بسيط مكتوب بـ NumPy بدقة float64، يعالج السلسلة كلها دفعة واحدة مع causal mask (بلا KV cache)، أما `tools/ref_tokenizer.py` فيقسم النص إلى tokens باستخدام وحدة `regex` والنمط نفسه تماما الموجود في `tokenizer.json`. ثم تتحقق الاختبارات مما يلي:
 
-- **Converter round trip:** every tensor read back from the `.nawat` file equals the source (bit exact for f32, within half a quantization step for q8 and q4), and every vocabulary entry and merge survives.
-- **Logits:** for 14 tokens fed in uneven prefill chunks (5, 1, 1, 4, 3) the engine matches the reference at every position. f32 must agree within 1e-5 of the logit scale; quantized models are compared with a reference that performs the same int8 activation rounding and must agree within 5%.
-- **KV cache:** one 14-token batch, 14 single tokens and other chunkings give identical logits.
-- **AVX2 and scalar** kernels agree end to end, and 1 thread and 4 threads give bit-identical results.
-- **Tokenizer:** 18 texts (English, Arabic with diacritics and Arabic-Indic digits, mixed scripts, code, URLs, CRLF and runs of whitespace, special tokens) encode to exactly the same ids as the Python reference and the Hugging Face `tokenizers` library, and decode back to the original bytes.
-- **Sampling:** a fixed seed reproduces the same text, a different seed does not, and greedy decoding matches greedy decoding with the reference.
+- **المحوّل ذهابا وإيابا (round trip):** كل tensor يعاد قراءته من ملف <span dir="ltr">`.nawat`</span> يساوي مصدره (تطابق تام على مستوى البت في f32، وفي حدود نصف خطوة تكميم في q8 وq4)، وتبقى كل مدخلات المفردات وقواعد الدمج سليمة.
+- **الـ logits:** عند تمرير 14 token على دفعات prefill غير متساوية (5، 1، 1، 4، 3) يطابق المحرك المرجع في كل موضع. ويجب أن يتفق f32 مع المرجع في حدود 1e-5 من مقياس الـ logits؛ أما النماذج المكممة فمرجعها نسخة تقرّب الـ activations إلى int8 بالطريقة نفسها، ويجب أن تتفق معه في حدود 5%.
+- **الـ KV cache:** دفعة واحدة من 14 token، و14 token فرادى، وطرق تقسيم أخرى، كلها تعطي logits متطابقة.
+- **نسختا AVX2 وscalar** من الـ kernels تتفقان من البداية إلى النهاية، وتشغيل خيط واحد أو 4 خيوط يعطي نتائج متطابقة بتا ببت.
+- **الـ tokenizer:** 18 نصا (إنجليزي، وعربي بالتشكيل والأرقام الهندية، ونصوص مختلطة الأبجديات، وشيفرة برمجية، وروابط URL، وCRLF ومسافات بيضاء متتالية، وspecial tokens) تعطي عند ترميزها المعرّفات نفسها تماما التي يعطيها المرجع المكتوب بـ Python ومكتبة `tokenizers` من Hugging Face، وتعود عند فك ترميزها إلى بايتاتها الأصلية.
+- **الـ sampling:** البذرة الثابتة تعيد إنتاج النص نفسه، والبذرة المختلفة لا تعيده، ونتيجة greedy decoding تطابق نتيجة greedy decoding في المرجع.
 
-Results on the development machine (all passing):
+النتائج على جهاز التطوير (كلها ناجحة):
 
-| Suite | Result |
+| مجموعة الاختبار | النتيجة |
 | --- | --- |
-| C++ unit tests (`nawat_tests`) | 11 tests, 372 checks |
-| End-to-end (`tests/run_tests.py`) | 55 tests |
-| Worst f32 logit error vs NumPy | 7.8e-6 absolute, 3.1e-7 relative to the largest logit |
-| Quantized vs int8-aware reference | usually around 1e-6; worst 1.5% (q8) and 1.3% (q4) relative |
+| اختبارات الوحدة بلغة <span dir="ltr">C++</span> (`nawat_tests`) | 11 اختبارا، و372 فحصا |
+| اختبارات end-to-end (`tests/run_tests.py`) | 55 اختبارا |
+| أسوأ خطأ في logits بدقة f32 مقارنة بـ NumPy | 7.8e-6 قيمة مطلقة، و3.1e-7 نسبة إلى أكبر logit |
+| النماذج المكممة مقابل مرجع يراعي int8 | عادة في حدود 1e-6؛ وأسوأ فرق نسبي 1.5% (q8) و1.3% (q4) |
 
-The quantized results usually match the int8-aware reference to about 1e-6. The occasional larger difference happens when one activation lands within rounding distance of a `.5` boundary, so float32 and float64 round it to neighbouring int8 values; the change then flows through the rest of the sequence, which is why the tolerance is looser.
+تتفق نتائج النماذج المكممة في العادة مع المرجع الذي يراعي int8 في حدود 1e-6 تقريبا. أما الفرق الأكبر الذي يظهر أحيانا فيحدث حين تقع إحدى قيم الـ activations قريبة من حد <span dir="ltr">`.5`</span> بفارق لا يتجاوز خطأ التقريب، فيقربها float32 وfloat64 إلى قيمتين متجاورتين في int8؛ ثم يسري هذا الفرق في بقية السلسلة، ولهذا كان هامش السماح (tolerance) أوسع.
 
-As an additional check at full size, a model with the exact shapes of Qwen2.5-0.5B (494M random parameters, 151,936-entry vocabulary) agreed with a float32 NumPy forward pass within 7.2e-5 over six positions, with the same top token everywhere.
+وفي فحص إضافي بالحجم الكامل، اتفق نموذج بأبعاد Qwen2.5-0.5B نفسها (494M معامل عشوائي، ومفردات من 151,936 مدخلا) مع تمرير أمامي بـ NumPy بدقة float32 في حدود 7.2e-5 على ستة مواضع، وكان الـ token الأعلى هو نفسه في كل المواضع.
 
-**On the real Qwen2.5-0.5B-Instruct weights**, for an Arabic prompt of 7 tokens:
+**على أوزان Qwen2.5-0.5B-Instruct الحقيقية**، مع prompt عربي من 7 tokens:
 
-| Check | Result |
+| الفحص | النتيجة |
 | --- | --- |
-| Engine f32 vs NumPy forward pass on the original Hugging Face weights | max error 8.4e-5 (4.1e-6 relative), same top token at 7 of 7 positions |
-| Engine q8 vs NumPy emulation of its int8 arithmetic | 3.9e-2 relative, same top token at 7 of 7 positions |
+| المحرك بدقة f32 مقابل تمرير أمامي بـ NumPy على أوزان Hugging Face الأصلية | أقصى خطأ 8.4e-5 (4.1e-6 نسبيا)، والـ token الأعلى نفسه في 7 من 7 مواضع |
+| المحرك بدقة q8 مقابل محاكاة NumPy لحساباته بـ int8 | 3.9e-2 نسبيا، والـ token الأعلى نفسه في 7 من 7 مواضع |
 
-And over a 76-token Arabic and English passage, teacher forced, compared with the engine's own f32 output:
+وعلى مقطع بالعربية والإنجليزية طوله 76 token، بأسلوب teacher forcing، ومقارنة بمخرجات المحرك نفسه بدقة f32:
 
-| Type | Perplexity | Same top token as f32 | Mean KL from f32 |
+| النوع | Perplexity | تطابق الـ token الأعلى مع f32 | متوسط KL عن f32 |
 | --- | --- | --- | --- |
 | f32 | 12.11 | 100% | 0 |
 | q8 | 12.40 | 93.4% | 0.009 |
 | q4 | 15.95 | 80.3% | 0.362 |
 
-q8 is close to full quality. q4 is smaller and faster but loses noticeably more, so q8 stays the default.
+تقترب جودة q8 من الجودة الكاملة. أما q4 فأصغر وأسرع، لكن خسارته في الجودة أكبر بوضوح، لذا يبقى q8 هو الخيار الافتراضي.
 
-Run everything with:
+شغّل كل شيء بهذه الأوامر:
+
+</div>
 
 ```bash
 pip install numpy regex tokenizers   # tokenizers is optional, it adds a third comparison
 ctest --test-dir build -C Release --output-on-failure
 ```
 
-## Benchmarks
+<div dir="rtl">
 
-Measured on an Intel Core i5-12400F (6 cores, 12 threads, AVX2) under Windows 11 with the **real Qwen2.5-0.5B-Instruct weights**, prompt 128 tokens, 64 generated tokens, mean of 3 runs:
+## قياسات الأداء
 
-| Model | Type | File size | Threads | Prefill tok/s | Decode tok/s | Peak RSS |
+قيست هذه الأرقام على معالج Intel Core i5-12400F (6 أنوية، 12 خيطا، AVX2) بنظام Windows 11 مع **أوزان Qwen2.5-0.5B-Instruct الحقيقية**، بـ prompt طوله 128 token وتوليد 64 token، وكل رقم متوسط 3 تشغيلات:
+
+| النموذج | النوع | حجم الملف | الخيوط | Prefill tok/s | Decode tok/s | ذروة RSS |
 | --- | --- | --- | --- | --- | --- | --- |
 | Qwen2.5-0.5B-Instruct | q8 | 504 MiB | 6 | 261 | 67.8 | 545 MiB |
 | Qwen2.5-0.5B-Instruct | q4 | 298 MiB | 6 | 186 | 88.9 | 339 MiB |
 | Qwen2.5-0.5B-Instruct | f32 | 1888 MiB | 6 | 186 | 20.9 | 1929 MiB |
 
-Measure your own machine with:
+لقياس أداء جهازك:
+
+</div>
 
 ```bash
 ./build/nawat bench models/qwen2.5-0.5b-instruct-q8.nawat --threads 1,2,4,8
 ```
 
-Earlier measurements on the same machine and settings (full output in [`docs/demo-output.txt`](docs/demo-output.txt)):
+<div dir="rtl">
 
-*Synthetic model with the exact shapes of Qwen2.5-0.5B but random weights* (`python tools/make_tiny.py --qwen05-shape`). Speed depends on shapes, not on weight values, so this is a reasonable preview, but it is not a measurement of the real model.
+قياسات سابقة على الجهاز نفسه وبالإعدادات نفسها (المخرجات الكاملة في [`docs/demo-output.txt`](docs/demo-output.txt)):
 
-| Type | File size | Threads | Prefill tok/s | Decode tok/s |
+*نموذج اصطناعي بأبعاد Qwen2.5-0.5B نفسها لكن بأوزان عشوائية* (`python tools/make_tiny.py --qwen05-shape`). تعتمد السرعة على الأبعاد لا على قيم الأوزان، لذا فهذه معاينة معقولة، لكنها ليست قياسا للنموذج الحقيقي.
+
+| النوع | حجم الملف | الخيوط | Prefill tok/s | Decode tok/s |
 | --- | --- | --- | --- | --- |
 | q8 | 501 MiB | 6 | 264 | 68.5 |
 | q4 | 295 MiB | 6 | 185 | 96.3 |
 | f32 | 1885 MiB | 6 | 171 | 20.3 |
 
-*Tiny test model* (`tiny-qwen`, 0.5M parameters, q8), which mostly measures per-token overhead rather than arithmetic:
+*نموذج الاختبار المصغر* (`tiny-qwen`، 0.5M معامل، q8)، وهو يقيس في الغالب الحمل الإضافي (overhead) لكل token لا الحسابات نفسها:
 
-| Model | Threads | Prefill tok/s | Decode tok/s |
+| النموذج | الخيوط | Prefill tok/s | Decode tok/s |
 | --- | --- | --- | --- |
-| tiny-qwen q8 | 6 | about 28,900 | about 7,700 |
+| tiny-qwen q8 | 6 | نحو 28,900 | نحو 7,700 |
 
-## Limitations
+## القيود
 
-- **CPU only, x86 SIMD only.** The fast kernels are AVX2 + FMA. ARM (Apple Silicon, Raspberry Pi) builds and runs on the scalar kernels, which are much slower.
-- **One sequence at a time.** No batching of independent requests and no server mode.
-- **Model coverage.** Llama-style and Qwen2 decoders with byte-level BPE tokenizers. Not supported yet: SentencePiece tokenizers (Llama 2, TinyLlama, Mistral v0.1), rope scaling (Llama 3.1 and 3.2), sliding-window attention, mixture of experts, and checkpoints whose tensors need other layouts.
-- **Tokenizer normalization.** Qwen2's tokenizer applies Unicode NFC normalization before encoding; Nawat does not. Text that is already NFC (almost all typed Arabic and English) is unaffected, but a decomposed sequence can tokenize differently.
-- **Simple quantization.** q8 and q4 are symmetric per-group schemes without outlier handling or importance weighting, so q4 costs more quality than modern k-quant formats (perplexity 15.95 vs 12.11 for f32 on Qwen2.5-0.5B, see Correctness).
-- **KV cache in f32.** Long contexts use more memory than necessary (Qwen2.5-0.5B needs 24 KiB per token).
-- **Converter memory.** `tools/convert.py` converts one tensor at a time in float32, and the download scripts expect a single `model.safetensors` file.
+- **الـ CPU فقط، وSIMD لمعالجات x86 فقط.** الـ kernels السريعة مكتوبة بـ AVX2 + FMA. أما على ARM (Apple Silicon وRaspberry Pi) فيبنى المشروع ويعمل بـ kernels الـ scalar، وهي أبطأ بكثير.
+- **سلسلة واحدة في كل مرة.** لا يجمع الطلبات المستقلة في دفعات (batching)، ولا يوفر وضع خادم.
+- **النماذج المدعومة.** نماذج decoder بنمط Llama وQwen2 تستخدم tokenizers من نوع byte-level BPE. وما لا يدعمه بعد: tokenizers من نوع SentencePiece (Llama 2 وTinyLlama وMistral v0.1)، وrope scaling (Llama 3.1 و3.2)، وsliding-window attention، وmixture of experts، والـ checkpoints التي تتطلب ترتيبا مختلفا للـ tensors.
+- **التطبيع (normalization) في الـ tokenizer.** يطبق الـ tokenizer الخاص بـ Qwen2 تطبيع Unicode من نوع NFC قبل الترميز؛ ولا يفعل Nawat ذلك. ولا يتأثر النص الذي يأتي بصيغة NFC أصلا (وهو حال كل النصوص العربية والإنجليزية المكتوبة بلوحة المفاتيح تقريبا)، لكن السلسلة المفككة (decomposed) قد ينتج عنها tokens مختلفة.
+- **تكميم بسيط.** q8 وq4 طريقتا تكميم متناظرتان (symmetric) على مستوى المجموعة، دون معالجة للقيم الشاذة (outliers) أو ترجيح حسب الأهمية، لذا يخسر q4 من الجودة أكثر مما تخسره صيغ k-quant الحديثة (قيمة perplexity تبلغ 15.95 مقابل 12.11 لـ f32 على Qwen2.5-0.5B، راجع قسم الاختبارات).
+- **الـ KV cache بدقة f32.** تستهلك السياقات الطويلة ذاكرة أكثر من اللازم (يحتاج Qwen2.5-0.5B إلى 24 KiB لكل token).
+- **ذاكرة المحوّل.** يحوّل `tools/convert.py` كل tensor على حدة بدقة float32، وتتوقع سكربتات التنزيل ملف `model.safetensors` واحدا.
 
-## Roadmap
+## خارطة الطريق
 
-- ARM NEON and AVX-512 VNNI kernels
-- KV cache in f16 or int8
-- Better 4-bit formats (asymmetric, super-block scales)
-- NFC normalization and SentencePiece tokenizers
-- Rope scaling for Llama 3.1 and 3.2
-- Measured numbers for SmolLM2 weights
-- A small OpenAI-compatible HTTP server mode
+- إضافة kernels لـ ARM NEON وAVX-512 VNNI
+- تخزين الـ KV cache بدقة f16 أو int8
+- صيغ <span dir="ltr">4-bit</span> أفضل (غير متناظرة، ومعاملات قياس على مستوى super-block)
+- تطبيع NFC، ودعم tokenizers من نوع SentencePiece
+- دعم rope scaling لـ Llama 3.1 و3.2
+- قياسات فعلية لأوزان SmolLM2
+- وضع خادم HTTP صغير متوافق مع OpenAI
 
-## Author
+## المؤلف
 
-**Riyadh Alotaibi**, IT expert, AI specialist and database engineer based in Riyadh, Saudi Arabia.
+يعمل **Riyadh Alotaibi** خبيرا في تقنية المعلومات، ومتخصصا في الذكاء الاصطناعي، ومهندسا لقواعد البيانات، ويقيم في الرياض بالمملكة العربية السعودية.
 
-GitHub: [github.com/RiyadhAlotaibi](https://github.com/RiyadhAlotaibi)
+حساب GitHub: [github.com/RiyadhAlotaibi](https://github.com/RiyadhAlotaibi)
 
-## License
+## الترخيص
 
-Released under the [MIT License](LICENSE). Model weights you download are covered by their own licenses (Qwen2.5-0.5B-Instruct is Apache 2.0).
+المشروع مرخص بموجب [MIT License](LICENSE). أما أوزان النماذج التي تنزّلها فتخضع لتراخيصها الخاصة (ترخيص Qwen2.5-0.5B-Instruct هو Apache 2.0).
+
+</div>
